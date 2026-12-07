@@ -8,7 +8,7 @@
 </section>
 {{ abas() }}
 <div class="grid finance-metrics">
-  <a class="card metric metric-link" href="{{ url_for('contas_pagar') }}"><div class="label">Falta pagar</div><div class="value">{{ cards.pagar|money }}</div><small>{{ cards.pagar_vencido|money }} em contas vencidas</small></a>
+  <a class="card metric metric-link" href="{{ url_for('contas_pagar',mes='todos') }}"><div class="label">Falta pagar</div><div class="value">{{ cards.pagar|money }}</div><small>{{ cards.pagar_vencido|money }} em contas vencidas</small></a>
   <a class="card metric metric-link" href="{{ url_for('contas_receber') }}"><div class="label">Falta receber</div><div class="value green">{{ cards.receber|money }}</div><small>{{ cards.receber_vencido|money }} em contas vencidas</small></a>
   <div class="card metric"><div class="label">Recebimentos registrados</div><div class="value">{{ cards.entradas|money }}</div><small>Inclui os recebimentos parciais</small></div>
   <div class="card metric"><div class="label">Caixa registrado</div><div class="value">{{ (cards.entradas-cards.saidas)|money }}</div><small>Recebido menos {{ cards.saidas|money }} pagos</small></div>

@@ -8,13 +8,13 @@
 </section>
 <div class="card">
   <form method="get" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="{{q}}" placeholder="Buscar cliente ou número"><button>Buscar</button></form>
-  <table><thead><tr><th>Nº</th><th>Data</th><th>Cliente</th><th>Total</th><th>Status</th><th>Fiscal</th><th>Ações</th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>Nº</th><th>Data</th><th>Cliente</th><th>Total</th><th>Status</th><th>Fiscal</th><th>Ações</th></tr></thead><tbody>
   {% for v in rows %}
   <tr>
     <td>#{{v.id}}</td><td>{{v.data|brdate}}</td><td>{{v.cliente_nome or 'Consumidor'}}</td><td><b>{{v.total|money}}</b></td>
-    <td><span class="pill {{ 'green' if v.status=='Pago' else 'warn' }}">{{v.status}}</span></td>
+    <td><span class="pill {{ 'green' if v.status=='Pago' else 'warn' }}">{{v.status}}</span><br><small>{{ forma_cobranca(v) }}</small></td>
     <td>{{v.nf_tipo or '-' }}<br><small>{{v.nf_status}} {{v.nf_numero or ''}}</small></td>
-    <td><a class="btn secondary" href="{{ url_for('recibo_venda', venda_id=v.id) }}">Recibo</a>{% if recibo_editavel(v) %}
+    <td><a class="btn secondary" href="{{ url_for('recibo_venda', venda_id=v.id) }}">Recibo</a><a class="btn secondary" href="{{ url_for('editar_pagamento_venda',venda_id=v.id) }}">Editar pagamento</a>{% if v.status!='Pago' %}<a class="btn green" href="{{ url_for('editar_pagamento_venda',venda_id=v.id,acao='pago') }}">Receber / marcar pago</a>{% endif %}{% if v.status in ('Pago','Parcial') %}<a class="btn secondary" href="{{ url_for('corrigir_pagamento_venda',venda_id=v.id) }}">Voltar para pendente</a>{% endif %}{% if recibo_editavel(v) %}
 <a class="btn secondary" href="{{ url_for('editar_recibo', venda_id=v.id) }}">Editar recibo</a>
 <form method="post" action="{{ url_for('excluir_recibo', venda_id=v.id) }}" style="display:inline" onsubmit="return confirm('Excluir o recibo #{{ v.id }} e a venda? Os produtos voltarão ao estoque e o lançamento financeiro será removido.');">
   <button class="btn danger">Excluir recibo</button>
@@ -22,6 +22,6 @@
 {% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="7">Nenhuma venda ainda.</td></tr>{% endfor %}
-  </tbody></table>
+  </tbody></table></div>
 </div>
 {% endblock %}

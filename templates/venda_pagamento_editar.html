@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='financeiro_ajustes.css') }}?v=20261207">{% endblock %}
+{% block content %}
+{% set venda=estado.venda %}
+<section class="hero finance-hero">
+  <span class="badge">Venda #{{ venda.id }} · cobrança</span><h1>Editar pagamento</h1>
+  <p>Corrija a forma de cobrança, ajuste o vencimento ou registre o pagamento do cliente.</p>
+  <div class="actions"><a class="btn secondary" href="{{ url_for('recibo_venda',venda_id=venda.id) }}">Voltar à venda</a>{% if estado.conta %}<a class="btn secondary" href="{{ url_for('ver_conta',item_id=estado.conta.id) }}">Histórico e recebimentos parciais</a>{% endif %}</div>
+</section>
+<div class="grid finance-metrics">
+  <div class="card metric"><div class="label">Situação atual</div><div class="value">{{ estado.conta.status if estado.conta else venda.status }}</div></div>
+  <div class="card metric"><div class="label">Valor da venda</div><div class="value">{{ venda.total|money }}</div></div>
+  <div class="card metric"><div class="label">Recebido</div><div class="value green">{{ (estado.recebido_centavos/100)|money }}</div></div>
+  <div class="card metric"><div class="label">Saldo a receber</div><div class="value">{{ (estado.saldo_centavos/100)|money }}</div></div>
+</div>
+{% if estado.fiscal_preservado %}<p class="finance-notice">Esta tela altera a cobrança e os recebimentos do sistema. {% if venda.nf_status=='Autorizada SEFAZ' %}O XML, o PDF, a chave e o número da nota emitida permanecem com os dados originais.{% else %}Esta venda tem uma tentativa fiscal registrada. Os dados e o retorno dessa tentativa são preservados.{% endif %}</p>{% endif %}
+<form method="post" class="card pagamento-editar" id="pagamento-editar" data-single-submit data-saldo="{{ estado.saldo_centavos }}" data-baixas="{{ estado.baixas|length }}" data-vencimento-padrao="{{ vencimento_padrao }}">
+  <input type="hidden" name="csrf_token" value="{{ financeiro_csrf }}"><input type="hidden" name="token" value="{{ financeiro_token() }}"><input type="hidden" name="assinatura" value="{{ estado.assinatura }}">
+  <h2>Dados da cobrança</h2>
+  {% if estado.cliente %}<p><b>Cliente da cobrança:</b> {{ estado.cliente.nome }}</p>{% endif %}
+  <div class="row">
+    <div><label for="pagamento-acao">Situação correta</label><select name="acao" id="pagamento-acao"><option value="manter" {{ 'selected' if valores.acao=='manter' }}>Manter a situação atual</option><option value="pendente" {{ 'selected' if valores.acao=='pendente' }}>Pendente — ainda não foi pago</option><option value="pago" {{ 'selected' if valores.acao=='pago' }}>Pago — quitar o saldo restante</option></select></div>
+    <div><label for="pagamento-forma">Forma da cobrança</label><select name="forma_cobranca" id="pagamento-forma" required>{% for f in formas_cobranca %}<option {{ 'selected' if valores.forma_cobranca==f }}>{{ f }}</option>{% endfor %}</select></div>
+    <div><label for="pagamento-vencimento">Vencimento</label><input type="date" name="vencimento" id="pagamento-vencimento" value="{{ valores.vencimento or '' }}"></div>
+  </div>
+  {% if not estado.cliente %}<section id="pagamento-cliente" class="finance-subform">
+    <label for="pagamento-cliente-id">Cliente responsável pelo crediário</label><select name="cliente_id" id="pagamento-cliente-id"><option value="">Selecione o cliente</option>{% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if valores.cliente_id|string==c.id|string }}>{{ c.nome }}{% if c.cpf_cnpj %} · {{ c.cpf_cnpj }}{% endif %}</option>{% endfor %}<option value="novo" {{ 'selected' if valores.cliente_id=='novo' }}>+ Cadastrar novo cliente</option></select>
+    <div id="pagamento-novo-cliente" hidden><div class="row"><div><label>Nome</label><input name="novo_nome" value="{{ valores.novo_nome or venda.cliente_nome or '' }}" maxlength="200"></div><div><label>CPF/CNPJ</label><input name="novo_documento" value="{{ valores.novo_documento or '' }}" maxlength="40"></div><div><label>Telefone</label><input name="novo_telefone" value="{{ valores.novo_telefone or '' }}" maxlength="40"></div></div></div>
+  </section>{% endif %}
+  <section id="pagamento-receber" class="finance-subform" hidden>
+    <h2>Receber o saldo: {{ (estado.saldo_centavos/100)|money }}</h2>
+    <p class="finance-help">O valor restante será lançado como recebido. Os pagamentos anteriores são mantidos.</p>
+    <div class="row"><div><label>Data do recebimento</label><input name="data_recebimento" type="date" max="{{ hoje }}" value="{{ valores.data_recebimento or hoje }}"></div><div><label>Como o cliente pagou?</label><select name="forma_recebimento"><option value="">Escolha a forma recebida</option>{% for f in formas_financeiras %}<option {{ 'selected' if valores.forma_recebimento==f }}>{{ f }}</option>{% endfor %}</select></div></div>
+  </section>
+  <section id="pagamento-baixas">
+    {% if estado.baixas %}<h2 id="pagamento-baixas-titulo">Formas dos recebimentos já registrados</h2><p class="finance-help" id="pagamento-baixas-ajuda">Se um recebimento foi lançado com a forma errada, corrija na linha correspondente. As datas e os valores são mantidos.</p>
+    <div class="table-wrap"><table><thead><tr><th>Data</th><th>Valor recebido</th><th>Forma correta</th></tr></thead><tbody>{% for b in estado.baixas %}<tr><td>{{ b.data|brdate }}</td><td>{{ (b.valor_centavos/100)|money }}</td><td><select name="baixa_forma_{{ b.id }}" aria-label="Forma do recebimento de {{ (b.valor_centavos/100)|money }} em {{ b.data|brdate }}">{% if b.forma not in formas_financeiras %}<option selected value="{{ b.forma or '' }}">{{ b.forma or 'Não informada' }} (registro atual)</option>{% endif %}{% for f in formas_financeiras %}<option {{ 'selected' if b.forma==f }}>{{ f }}</option>{% endfor %}</select></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  </section>
+  {% if estado.baixas %}<section id="pagamento-estorno" class="finance-subform" hidden><h2>Voltar todo o valor para Pendente</h2><p>Os recebimentos acima, no total de <b>{{ (estado.recebido_centavos/100)|money }}</b>, ficarão estornados no histórico. O saldo da venda voltará a <b>{{ venda.total|money }}</b>.</p><label class="pagamento-confirmar"><input type="checkbox" name="confirmar_estorno" value="1"><span>Confirmo que esses recebimentos foram lançados por engano.</span></label></section>{% endif %}
+  <label for="pagamento-motivo">Motivo / observação do ajuste</label><textarea name="motivo" id="pagamento-motivo" rows="2" maxlength="500" required>{{ valores.motivo or '' }}</textarea>
+  <div class="actions"><button class="green" type="submit">Salvar pagamento</button><a class="btn secondary" href="{{ url_for('recibo_venda',venda_id=venda.id) }}">Cancelar</a></div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='venda_pagamento_editar.js') }}?v=20261207" defer></script>{% endblock %}

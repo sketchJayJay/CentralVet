@@ -1,0 +1,5 @@
+.payment-correction{max-width:980px;margin-top:22px}.payment-correction h2:not(:first-child){margin-top:22px}
+.payment-correction>.row{grid-template-columns:minmax(220px,360px);margin:20px 0}.payment-correction label{margin-top:12px}
+.payment-correction [hidden]{display:none!important}.correcao-confirmacao{display:flex;gap:12px;align-items:flex-start;background:#f5f8f1;border:1px solid #ccdcc6;padding:16px;border-radius:10px;line-height:1.6}
+.correcao-confirmacao input{flex:0 0 auto;width:18px;height:18px;margin:4px 0 0}
+@media(max-width:700px){.payment-correction>.row{grid-template-columns:1fr}.payment-correction .actions>*{flex:1 1 160px}.payment-correction .finance-subform .row{grid-template-columns:1fr}}

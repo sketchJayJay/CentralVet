@@ -1,3 +1,10 @@
+## Atualização completa — 07/12/2026
+
+Inclui XML de produtos com NCM/CFOP/CST, arquivo mensal de notas emitidas,
+edição de pagamento com nota já emitida, recebimento de saldo pendente,
+edição direta de boletos e total a pagar por mês de vencimento.
+Consulte ATUALIZACAO-COMPLETA-07-12-2026.txt para usar e atualizar no Coolify.
+
 ## Impressora atual: MPT-II / MobilePrinter 58 mm via USB
 Consulte LEIA-MPT-II-USB.txt. A seleção agora é feita na lista de impressoras do notebook; as instruções POS-5890U abaixo são históricas.
 
@@ -182,4 +189,12 @@ O menu **Notas emitidas** organiza NFC-e de vendas e NF-e de devolução por
 mês de emissão, com XML autorizado, PDF, pacote mensal e compartilhamento.
 As cópias ficam em `/app/data/fiscal/emitidas`; mantenha esse diretório no
 volume persistente e inclua os arquivos na rotina de backup.
+
+## Corrigir pagamento para Pendente — 18/11/2026
+
+Em Vendas, no recibo ou na conta a receber, use **Voltar para pendente**
+para corrigir uma venda marcada como paga por engano. Os recebimentos são
+estornados com histórico e o saldo retorna ao crediário. A correção também
+fica disponível em vendas com nota fiscal, preservando os arquivos emitidos.
+Consulte ATUALIZACAO-PAGAMENTO-PENDENTE.txt para uso e atualização no Coolify.
 

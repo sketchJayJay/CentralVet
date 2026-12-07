@@ -6,6 +6,7 @@
   <h1>{{ "Editar recibo #" ~ venda.id if venda else "Nova venda" }}</h1>
   <p>Busque cliente e produtos pelo nome. O sistema calcula total, baixa estoque, lança no financeiro e prepara NF-e/NFC-e.</p>
 </section>
+{% if venda %}<div class="card"><p>Para corrigir uma venda marcada como paga por engano, ajuste o recebimento pelo botão abaixo.</p><a class="btn secondary" href="{{ url_for('corrigir_pagamento_venda',venda_id=venda.id) }}">Voltar para pendente</a></div>{% endif %}
 <form method="post" class="card" id="saleForm" onsubmit="return validarVendaBusca()">
   <h2>Dados da venda</h2>
   <div class="row">

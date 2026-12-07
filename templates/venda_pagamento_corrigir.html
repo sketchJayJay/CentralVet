@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='venda_pagamento_corrigir.css') }}?v=20261118">{% endblock %}
+{% block content %}
+{% set venda=estado.venda %}
+<section class="hero finance-hero">
+  <span class="badge">Correção de pagamento · venda #{{ venda.id }}</span>
+  <h1>Voltar para pendente</h1>
+  <p>Use quando a venda foi marcada como paga por engano. O saldo volta para Contas a receber e para o crediário do cliente.</p>
+  <div class="actions"><a class="btn secondary" href="{{ url_for('recibo_venda',venda_id=venda.id) }}">Voltar à venda</a>{% if estado.conta %}<a class="btn secondary" href="{{ url_for('ver_conta',item_id=estado.conta.id) }}">Ver conta e histórico</a>{% endif %}</div>
+</section>
+<div class="grid finance-metrics">
+  <div class="card metric"><div class="label">Situação atual</div><div class="value">{{ venda.status }}</div></div>
+  <div class="card metric"><div class="label">Valor da venda</div><div class="value">{{ venda.total|money }}</div></div>
+  <div class="card metric"><div class="label">Recebimentos a estornar</div><div class="value">{{ (estado.recebido_centavos/100)|money }}</div></div>
+  <div class="card metric"><div class="label">Saldo após a correção</div><div class="value">{{ venda.total|money }}</div></div>
+</div>
+{% if estado.pode_reabrir %}
+<form method="post" class="card payment-correction" id="correcao-pagamento" data-single-submit>
+  <input type="hidden" name="csrf_token" value="{{ financeiro_csrf }}">
+  <input type="hidden" name="token" value="{{ financeiro_token() }}">
+  <input type="hidden" name="assinatura" value="{{ estado.assinatura }}">
+  <h2>Dados do crediário</h2>
+  {% if estado.cliente %}
+  <p><b>Cliente da cobrança:</b> {{ estado.cliente.nome }}{% if estado.cliente.cpf_cnpj %} · {{ estado.cliente.cpf_cnpj }}{% endif %}</p>
+  {% else %}
+  <p class="finance-help">Selecione quem ficará responsável por pagar esta venda. O cliente da cobrança será vinculado à conta a receber.</p>
+  <label for="correcao-cliente">Cliente da cobrança</label><select name="cliente_id" id="correcao-cliente" required>
+    <option value="">Selecione o cliente</option>
+    {% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if valores.cliente_id|string==c.id|string }}>{{ c.nome }}{% if c.cpf_cnpj %} · {{ c.cpf_cnpj }}{% elif c.telefone %} · {{ c.telefone }}{% endif %}</option>{% endfor %}
+    <option value="novo" {{ 'selected' if valores.cliente_id=='novo' }}>+ Cadastrar novo cliente</option>
+  </select>
+  <div id="correcao-novo-cliente" class="finance-subform" hidden><div class="row">
+    <div><label for="correcao-nome">Nome do cliente</label><input id="correcao-nome" name="novo_nome" value="{{ valores.novo_nome or venda.cliente_nome or '' }}" maxlength="200"></div>
+    <div><label>CPF/CNPJ (opcional)</label><input name="novo_documento" value="{{ valores.novo_documento or '' }}" maxlength="40"></div>
+    <div><label>Telefone (opcional)</label><input name="novo_telefone" value="{{ valores.novo_telefone or '' }}" inputmode="tel" maxlength="40"></div>
+  </div></div>
+  {% endif %}
+  <div class="row">
+    <div><label for="correcao-vencimento">Vencimento correto</label><input id="correcao-vencimento" type="date" name="vencimento" value="{{ valores.vencimento or '' }}" required></div>
+  </div>
+  <label for="correcao-motivo">Motivo da correção</label><textarea id="correcao-motivo" name="motivo" rows="2" maxlength="500" required>{{ valores.motivo or '' }}</textarea>
+  {% if estado.baixas %}
+  <h2>Recebimentos que serão estornados</h2>
+  <div class="table-wrap"><table><thead><tr><th>Data</th><th>Valor</th><th>Forma</th><th>Registro</th></tr></thead><tbody>
+    {% for b in estado.baixas %}<tr><td>{{ b.data|brdate }}</td><td>{{ (b.valor_centavos/100)|money }}</td><td>{{ b.forma }}</td><td>{{ b.observacao or b.origem }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="finance-help">Para voltar a venda inteira para Pendente, todos os recebimentos acima serão estornados. Se apenas um recebimento estiver errado, use Estornar em Ver conta e histórico.</p>
+  <label class="correcao-confirmacao"><input type="checkbox" name="confirmar_estorno" value="1" required><span>Confirmo que os <b>{{ (estado.recebido_centavos/100)|money }}</b> acima foram registrados por engano e devem voltar ao saldo em aberto.</span></label>
+  {% endif %}
+  <p class="finance-help">A correção fica registrada no histórico. Produtos, valores da venda e estoque são preservados.{% if venda.nf_numero or venda.nf_chave %} Número, chave, XML e PDF da nota já emitida também são preservados.{% endif %}</p>
+  <div class="actions"><button type="submit" class="green">Salvar como pendente</button><a class="btn secondary" href="{{ url_for('recibo_venda',venda_id=venda.id) }}">Cancelar</a></div>
+</form>
+{% else %}
+<div class="card"><h2>{{ 'Esta venda já está pendente.' if venda.status=='Pendente' else 'Esta venda não possui valor para reabrir.' }}</h2><p>Consulte o saldo e os recebimentos na conta da venda.</p></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='venda_pagamento_corrigir.js') }}?v=20261118" defer></script>{% endblock %}

@@ -5,8 +5,10 @@
   <span class="badge">Conta a {{ 'receber' if receber else 'pagar' }} · #{{ row.id }}</span>
   <h1>{{ row.descricao }}</h1><p>{{ row.nome_exibicao }}{% if row.documento_exibicao %} · {{ row.documento_exibicao }}{% endif %}</p>
   <div class="actions">
-    <a class="btn secondary" href="{{ url_for('contas_receber' if receber else 'contas_pagar') }}">Voltar</a>
+    <a class="btn secondary" href="{{ url_for('contas_receber' if receber else 'contas_pagar',mes=row.vencimento[:7] if not receber and row.vencimento else 'todos') }}">Voltar</a>
     <a class="btn secondary" href="{{ url_for('editar_conta',item_id=row.id) }}">Editar conta</a>
+    {% if row.referencia_tipo=='Venda' %}<a class="btn secondary" href="{{ url_for('editar_pagamento_venda',venda_id=row.referencia_id) }}">Editar pagamento da venda</a>{% endif %}
+    {% if row.referencia_tipo=='Venda' and row.baixado_centavos %}<a class="btn secondary" href="{{ url_for('corrigir_pagamento_venda',venda_id=row.referencia_id) }}">Voltar para pendente</a>{% endif %}
     {% if row.cliente_id %}<a class="btn secondary" href="{{ url_for('crediario_cliente',cliente_id=row.cliente_id) }}">Ficha do cliente</a>{% endif %}
     {% if row.referencia_tipo=='Venda' %}<a class="btn secondary" href="{{ url_for('recibo_venda',venda_id=row.referencia_id) }}">Ver venda / recibo</a>{% endif %}
   </div>
@@ -50,10 +52,12 @@
 <section class="card">
   <h2>Histórico de {{ 'recebimentos' if receber else 'pagamentos' }}</h2>
   <table><thead><tr><th>Data</th><th>Valor</th><th>Forma</th><th>Observação</th><th>Situação</th><th></th></tr></thead><tbody>
-    {% for b in baixas %}<tr><td>{{ b.data|brdate }}</td><td><b>{{ (b.valor_centavos/100)|money }}</b></td><td>{{ b.forma }}</td><td>{{ b.observacao or '—' }}</td><td><span class="pill {{ 'red' if b.estornado_em else 'green' }}">{{ 'Estornado' if b.estornado_em else 'Confirmado' }}</span></td><td>{% if not b.estornado_em %}<form method="post" action="{{ url_for('estornar_baixa',item_id=row.id,baixa_id=b.id) }}" onsubmit="return confirm('Estornar este pagamento? O valor voltará ao saldo em aberto.');"><input type="hidden" name="csrf_token" value="{{ financeiro_csrf }}"><button class="btn danger small">Estornar</button></form>{% endif %}</td></tr>
+    {% for b in baixas %}<tr><td>{{ b.data|brdate }}</td><td><b>{{ (b.valor_centavos/100)|money }}</b></td><td>{{ b.forma }}</td><td>{{ b.observacao or '—' }}{% if b.estorno_motivo %}<small class="cell-sub">{{ b.estorno_motivo }}</small>{% endif %}{% if b.estornado_por %}<small class="cell-sub">Por {{ b.estornado_por }} · {{ b.estornado_em }}</small>{% endif %}</td><td><span class="pill {{ 'red' if b.estornado_em else 'green' }}">{{ 'Estornado' if b.estornado_em else 'Confirmado' }}</span></td><td>{% if not b.estornado_em %}<form method="post" action="{{ url_for('estornar_baixa',item_id=row.id,baixa_id=b.id) }}" onsubmit="return confirm('Estornar este pagamento? O valor voltará ao saldo em aberto.');"><input type="hidden" name="csrf_token" value="{{ financeiro_csrf }}"><button class="btn danger small">Estornar</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="6">Nenhum pagamento registrado.</td></tr>{% endfor %}
   </tbody></table>
 </section>
+{% if correcoes %}<section class="card"><h2>Correções do pagamento</h2>{% for c in correcoes %}<p><b>Voltou de {{ c.status_anterior }} para Pendente</b> · {{ c.criado_em }}<br>{{ c.motivo }}<br><small>Por {{ c.usuario }} · Estorno: {{ (c.estornado_centavos/100)|money }} · Vencimento: {{ c.vencimento_novo|brdate }}</small></p>{% endfor %}</section>{% endif %}
+{% if alteracoes %}<section class="card"><h2>Alterações da conta</h2>{% for a in alteracoes %}<p><b>{{ a.acao }}</b> · {{ a.criado_em }}<br>{{ a.resumo }}<br><small>{{ a.motivo }} · Por {{ a.usuario }}</small></p>{% endfor %}</section>{% endif %}
 {% if row.referencia_tipo!='Venda' and not baixas %}
 <div class="finance-delete hide-print"><form method="post" action="{{ url_for('financeiro_excluir',item_id=row.id) }}" onsubmit="return confirm('Excluir esta conta sem pagamentos?');"><input type="hidden" name="csrf_token" value="{{ financeiro_csrf }}"><button class="btn danger">Excluir conta</button></form></div>
 {% endif %}

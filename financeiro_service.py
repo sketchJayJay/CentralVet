@@ -1,9 +1,18 @@
 """Contas e baixas. Operações recebem a mesma conexão da transação da venda."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from hashlib import sha256
+import hmac
+import json
 import secrets
+from zoneinfo import ZoneInfo
 
 FORMAS = ("Dinheiro", "Pix", "Cartão débito", "Cartão crédito", "Transferência", "Boleto", "Outro")
+
+
+def forma_cobranca(venda):
+    v=dict(venda)
+    return v.get('forma_cobranca') or v.get('forma_pagamento') or 'Dinheiro'
 
 
 def centavos(valor):
@@ -68,7 +77,18 @@ def migrar(db, add_column):
         CREATE TABLE IF NOT EXISTS financeiro_lotes (
             token TEXT PRIMARY KEY, cliente_id INTEGER NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS financeiro_correcoes_venda (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, venda_id INTEGER NOT NULL,
+            financeiro_id INTEGER NOT NULL, token TEXT NOT NULL UNIQUE, usuario TEXT,
+            motivo TEXT NOT NULL, estornado_centavos INTEGER NOT NULL,
+            baixas_ids TEXT NOT NULL, status_anterior TEXT, cliente_cobranca_id INTEGER,
+            vencimento_anterior TEXT, vencimento_novo TEXT, dinheiro_anterior TEXT,
+            criado_em TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_correcoes_venda ON financeiro_correcoes_venda(venda_id);
     """)
+    for coluna in ('estorno_motivo','estornado_por'):
+        add_column(db,'financeiro_baixas',coluna,'TEXT')
     # Vínculo por ID da venda; homônimos nunca são combinados pelo nome.
     db.execute("""UPDATE financeiro SET cliente_id=(
         SELECT v.cliente_id FROM vendas v WHERE v.id=financeiro.referencia_id
@@ -174,16 +194,93 @@ def registrar_baixa(db, item_id, valor, data, forma, observacao, token, hoje, or
     return True
 
 
-def estornar(db, item_id, baixa_id, hoje):
+def estornar(db, item_id, baixa_id, hoje, motivo='', usuario=''):
     r = db.execute("SELECT * FROM financeiro_baixas WHERE id=? AND financeiro_id=?",
                    (baixa_id,item_id)).fetchone()
     if not r:
         raise ValueError("Pagamento não encontrado.")
     if r["estornado_em"]:
         return False
-    db.execute("UPDATE financeiro_baixas SET estornado_em=CURRENT_TIMESTAMP WHERE id=?", (baixa_id,))
+    db.execute("UPDATE financeiro_baixas SET estornado_em=CURRENT_TIMESTAMP,estorno_motivo=?,estornado_por=? WHERE id=?",
+               (motivo or 'Estorno do recebimento/pagamento',usuario,baixa_id))
     atualizar_status(db, item_id)
     return True
+
+
+def preparar_reabertura_venda(db,venda_id,hoje):
+    venda=db.execute('SELECT * FROM vendas WHERE id=?',(venda_id,)).fetchone()
+    if not venda:raise ValueError('Venda não encontrada.')
+    venda=dict(venda)
+    contas_venda=db.execute("SELECT id FROM financeiro WHERE referencia_tipo='Venda' AND referencia_id=? ORDER BY id",(venda_id,)).fetchall()
+    if len(contas_venda)>1:raise ValueError('Esta venda possui mais de uma conta. Confira os lançamentos antes de corrigir o pagamento.')
+    row=conta(db,contas_venda[0]['id'],hoje) if contas_venda else None
+    if row and (row['tipo']!='Entrada' or centavos_db(row['valor'])!=centavos_db(venda['total'])):
+        raise ValueError('O valor ou o tipo da conta diverge da venda. Confira o lançamento antes de corrigir.')
+    baixas=[dict(r) for r in db.execute('SELECT * FROM financeiro_baixas WHERE financeiro_id=? ORDER BY id',(row['id'],))] if row else []
+    campos=('id','status','total','cliente_id','cliente_nome','data','vencimento','forma_pagamento','forma_cobranca','valor_entregue','troco')
+    dados=[{c:venda[c] for c in campos},row,baixas]
+    assinatura=sha256(json.dumps(dados,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+    ativas=[b for b in baixas if not b['estornado_em']]
+    cliente_id=(row['cliente_id'] if row else None) or venda['cliente_id']
+    cliente=db.execute('SELECT * FROM clientes WHERE id=?',(cliente_id,)).fetchone() if cliente_id else None
+    return dict(venda=venda,conta=row,baixas=ativas,recebido_centavos=sum(b['valor_centavos'] for b in ativas),
+                assinatura=assinatura,cliente=dict(cliente) if cliente else None,
+                pode_reabrir=centavos_db(venda['total'])>0 and (bool(ativas) or venda['status']!='Pendente'))
+
+
+def cliente_cobranca(db,cliente,form):
+    if cliente:return cliente
+    escolha=str(form.get('cliente_id','')).strip()
+    if escolha=='novo':
+        nome=str(form.get('novo_nome','')).strip()
+        if not nome or len(nome)>200:raise ValueError('Informe o nome do cliente responsável pela cobrança.')
+        cliente_id=db.execute('INSERT INTO clientes(nome,cpf_cnpj,telefone) VALUES (?,?,?)',
+            (nome,str(form.get('novo_documento','')).strip()[:40],str(form.get('novo_telefone','')).strip()[:40])).lastrowid
+        return dict(id=cliente_id,nome=nome)
+    try:cliente_id=int(escolha)
+    except ValueError:raise ValueError('Selecione ou cadastre o cliente responsável pelo crediário.')
+    cliente=db.execute('SELECT * FROM clientes WHERE id=?',(cliente_id,)).fetchone()
+    if not cliente:raise ValueError('Cliente não encontrado.')
+    return cliente
+
+
+def reabrir_venda(db,venda_id,form,hoje,usuario=''):
+    """Executar na transação BEGIN IMMEDIATE da rota; preserva a nota e o estoque."""
+    token=form.get('token','')
+    if not token or len(token)>150:raise ValueError('Atualize a página antes de corrigir o pagamento.')
+    anterior=db.execute('SELECT * FROM financeiro_correcoes_venda WHERE token=?',(token,)).fetchone()
+    if anterior:
+        if anterior['venda_id']!=venda_id:raise ValueError('Esta solicitação já foi utilizada em outra venda.')
+        return dict(alterado=False,conta_id=anterior['financeiro_id'])
+    estado=preparar_reabertura_venda(db,venda_id,hoje)
+    if not hmac.compare_digest(estado['assinatura'].encode(),str(form.get('assinatura','')).encode()):
+        raise ValueError('O pagamento ou a venda mudou depois que esta tela foi aberta. Confira os valores atualizados e tente novamente.')
+    if not estado['pode_reabrir']:raise ValueError('Esta venda já está pendente ou não possui valor em aberto para corrigir.')
+    motivo=str(form.get('motivo','')).strip()
+    if not motivo or len(motivo)>500:raise ValueError('Informe o motivo da correção, com até 500 caracteres.')
+    vencimento=data_valida(form.get('vencimento'))
+    if estado['baixas'] and form.get('confirmar_estorno')!='1':
+        raise ValueError('Confirme o estorno dos recebimentos listados para voltar a venda inteira para Pendente.')
+    cliente=cliente_cobranca(db,estado['cliente'],form)
+    venda=estado['venda'];row=estado['conta']
+    for baixa in estado['baixas']:
+        estornar(db,row['id'],baixa['id'],hoje,'Correção para Pendente: '+motivo,usuario)
+    db.execute("UPDATE vendas SET status='Pendente',vencimento=?,valor_entregue=NULL,troco=NULL WHERE id=?",(vencimento,venda_id))
+    if row:
+        conta_id=row['id']
+        db.execute('UPDATE financeiro SET cliente_id=?,pessoa=?,vencimento=? WHERE id=?',(cliente['id'],cliente['nome'],vencimento,conta_id))
+    else:
+        conta_id=db.execute("""INSERT INTO financeiro(data,tipo,descricao,valor,forma,status,pessoa,referencia_tipo,referencia_id,cliente_id,vencimento)
+            VALUES (?,'Entrada',?,?,?,'Pendente',?,'Venda',?,?,?)""",(venda['data'],f'Venda #{venda_id}',venda['total'],
+            forma_cobranca(venda),cliente['nome'],venda_id,cliente['id'],vencimento)).lastrowid
+    atualizar_status(db,conta_id)
+    db.execute('''INSERT INTO financeiro_correcoes_venda(venda_id,financeiro_id,token,usuario,motivo,estornado_centavos,baixas_ids,
+        status_anterior,cliente_cobranca_id,vencimento_anterior,vencimento_novo,dinheiro_anterior,criado_em)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',(venda_id,conta_id,token,usuario,motivo,estado['recebido_centavos'],
+        json.dumps([b['id'] for b in estado['baixas']]),venda['status'],cliente['id'],venda['vencimento'],vencimento,
+        json.dumps(dict(valor_entregue=venda['valor_entregue'],troco=venda['troco'])),
+        datetime.now(ZoneInfo('America/Sao_Paulo')).isoformat(timespec='seconds')))
+    return dict(alterado=True,conta_id=conta_id)
 
 
 def resumo(db, hoje):
@@ -215,6 +312,10 @@ def sincronizar_venda(db, venda_id, hoje):
     if existentes:
         item_id = existentes[0]["id"]
         r = conta(db,item_id,hoje)
+        if v['status']=='Pendente' and r['baixado_centavos']:
+            raise ValueError('Para desfazer um pagamento já lançado, use Voltar para pendente. O recebimento precisa ser estornado no financeiro.')
+        if v['status']=='Pago' and r['saldo_centavos'] and db.execute('SELECT 1 FROM financeiro_baixas WHERE financeiro_id=? LIMIT 1',(item_id,)).fetchone():
+            raise ValueError('Registre o recebimento em Ver conta / receber para marcar esta venda como paga.')
         if centavos_db(v["total"]) < r["baixado_centavos"]:
             raise ValueError("O novo total é menor que o valor já recebido. Estorne o recebimento na conta antes de corrigir o recibo.")
         if r["baixado_centavos"] and (v["cliente_id"] or None) != (r["cliente_id"] or None):
@@ -223,12 +324,12 @@ def sincronizar_venda(db, venda_id, hoje):
         # Não apaga baixas nem troca sua conta de origem ao editar um recibo.
         db.execute("""UPDATE financeiro SET data=?,descricao=?,valor=?,forma=?,pessoa=?,
             cliente_id=?,vencimento=? WHERE id=?""",
-            (v["data"],f"Venda #{venda_id}",v["total"],v["forma_pagamento"],v["cliente_nome"],v["cliente_id"] or None,v["vencimento"],item_id))
+            (v["data"],f"Venda #{venda_id}",v["total"],forma_cobranca(v),v["cliente_nome"],v["cliente_id"] or None,v["vencimento"],item_id))
     else:
         item_id = db.execute("""INSERT INTO financeiro
             (data,tipo,descricao,valor,forma,status,pessoa,referencia_tipo,referencia_id,cliente_id,vencimento)
             VALUES (?,'Entrada',?,?,?,'Pendente',?,'Venda',?,?,?)""",
-            (v["data"],f"Venda #{venda_id}",v["total"],v["forma_pagamento"],v["cliente_nome"],venda_id,v["cliente_id"] or None,v["vencimento"])).lastrowid
+            (v["data"],f"Venda #{venda_id}",v["total"],forma_cobranca(v),v["cliente_nome"],venda_id,v["cliente_id"] or None,v["vencimento"])).lastrowid
     if v["status"] == "Pago" and not tem_baixas and centavos_db(v["total"]) > 0:
         forma = v["forma_pagamento"] if v["forma_pagamento"] in FORMAS else "Outro"
         registrar_baixa(db,item_id,str(centavos_db(v["total"])/100),v["data"],forma,"Pagamento da venda",

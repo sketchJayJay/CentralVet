@@ -1,4 +1,4 @@
-const CACHE_NAME = 'centralvet-xml-arquivo-v10-20261118';
+const CACHE_NAME = 'centralvet-financeiro-v12-20261207';
 const STATIC_ASSETS = [
   '/static/style.css?v=20261110-financeiro',
   '/static/impressora_mptii.js?v=20261103',
@@ -9,6 +9,10 @@ const STATIC_ASSETS = [
   '/static/nfce_lote.js?v=20261117',
   '/static/notas_emitidas.css?v=20261118',
   '/static/notas_emitidas.js?v=20261118',
+  '/static/venda_pagamento_corrigir.css?v=20261118',
+  '/static/venda_pagamento_corrigir.js?v=20261118',
+  '/static/financeiro_ajustes.css?v=20261207',
+  '/static/venda_pagamento_editar.js?v=20261207',
   '/static/centralvet_logo.png',
   '/static/icon-192.png',
   '/static/icon-512.png',

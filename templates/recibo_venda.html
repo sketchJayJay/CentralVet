@@ -2,6 +2,9 @@
 {% block content %}
 <div class="hide-print actions" style="align-items:center;gap:10px;flex-wrap:wrap">
   <a class="btn secondary" href="{{ url_for('vendas') }}">Voltar</a>
+  <a class="btn secondary" href="{{ url_for('editar_pagamento_venda',venda_id=venda.id) }}">Editar pagamento</a>
+  {% if venda.status!='Pago' %}<a class="btn green" href="{{ url_for('editar_pagamento_venda',venda_id=venda.id,acao='pago') }}">Receber / marcar pago</a>{% endif %}
+{% if venda.status in ('Pago','Parcial') %}<a class="btn secondary" href="{{ url_for('corrigir_pagamento_venda',venda_id=venda.id) }}">Voltar para pendente</a>{% endif %}
 {% if recibo_editavel(venda) %}
 <a class="btn secondary" href="{{ url_for('editar_recibo', venda_id=venda.id) }}">Editar recibo</a>
 <form method="post" action="{{ url_for('excluir_recibo', venda_id=venda.id) }}" style="display:inline" onsubmit="return confirm('Excluir o recibo #{{ venda.id }} e a venda? Os produtos voltarão ao estoque e o lançamento financeiro será removido.');">
@@ -67,7 +70,7 @@
   <div><b>{{ 'Quitada' if conta_venda.status=='Pago' else 'Saldo da venda: ' ~ (conta_venda.saldo|money) }}</b>
   <small class="cell-sub">Recebido: {{ conta_venda.baixado|money }}{% if venda.vencimento %} · Vencimento: {{ venda.vencimento|brdate }}{% endif %}</small></div>
   <a class="btn secondary" href="{{ url_for('ver_conta',item_id=conta_venda.id) }}">Ver conta / receber</a>
-  {% if venda.cliente_id %}<a class="btn secondary" href="{{ url_for('crediario_cliente',cliente_id=venda.cliente_id) }}">Ficha do cliente</a>{% endif %}
+  {% if conta_venda.cliente_id %}<a class="btn secondary" href="{{ url_for('crediario_cliente',cliente_id=conta_venda.cliente_id) }}">Ficha do cliente</a>{% if conta_venda.cliente_id!=venda.cliente_id %}<small>Cliente da cobrança: {{ conta_venda.nome_exibicao }}</small>{% endif %}{% endif %}
   {% endif %}
 </div>
 <div class="receipt">
@@ -91,7 +94,7 @@
   </div>
   {% endif %}
   <h2 style="text-align:right">Total: {{ venda.total|money }}</h2>
-  <p><b>Pagamento:</b> {{ venda.forma_pagamento }} • {{ venda.status }}</p>
+  <p><b>Pagamento / cobrança:</b> {{ forma_cobranca(venda) }} • {{ venda.status }}</p>
   {% if venda.forma_pagamento == 'Dinheiro' and venda.status == 'Pago' and venda.valor_entregue is not none and venda.troco is not none %}
   <div class="receipt-cash-summary" style="text-align:right;margin:14px 0;padding:12px 0;border-top:1px solid #ddd;border-bottom:1px solid #ddd">
     <p style="margin:4px 0">Dinheiro entregue pelo cliente: <b>{{ venda.valor_entregue|money }}</b></p>

@@ -2,6 +2,7 @@
 {% from "financeiro_macros.html" import abas,tabela_contas %}
 {% set receber = tipo=='Entrada' %}
 {% set endpoint = 'contas_receber' if receber else 'contas_pagar' %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='financeiro_ajustes.css') }}?v=20261207">{% endblock %}
 {% block content %}
 <section class="hero finance-hero">
   <span class="badge">Financeiro · {{ 'Crediário' if receber else 'Despesas e boletos' }}</span>
@@ -10,20 +11,26 @@
   <div class="actions"><a class="btn green" href="{{ url_for('nova_conta',tipo=tipo) }}">+ {{ 'Conta a receber' if receber else 'Conta a pagar' }}</a>{% if receber %}<a class="btn secondary" href="{{ url_for('nova_venda') }}">Nova venda no crediário</a>{% endif %}</div>
 </section>
 {{ abas() }}
+{% if not receber %}<section class="card finance-month">
+  <div><h2>{{ 'Todos os vencimentos' if mes=='todos' else 'Contas de ' ~ mes[5:7] ~ '/' ~ mes[:4] }}</h2><p class="finance-help">Resumo pelo vencimento dos boletos, descontando os pagamentos já registrados.</p></div>
+  <form method="get"><div><label for="contas-mes">Mês de vencimento</label><input type="month" name="mes" id="contas-mes" value="{{ hoje[:7] if mes=='todos' else mes }}" required></div><button>Ver mês</button><a class="btn secondary" href="{{ url_for(endpoint,mes='todos') }}">Todos os meses</a></form>
+</section>{% endif %}
 <div class="grid finance-metrics">
-  <a class="card metric metric-link" href="{{ url_for(endpoint,status='abertas') }}"><div class="label">Total em aberto</div><div class="value">{{ cards.total|money }}</div><small>Saldo após os pagamentos</small></a>
-  <a class="card metric metric-link" href="{{ url_for(endpoint,status='vencidas') }}"><div class="label">Vencidas</div><div class="value finance-overdue">{{ cards.vencidas|money }}</div><small>Vencimento anterior a hoje</small></a>
-  <a class="card metric metric-link" href="{{ url_for(endpoint,status='hoje') }}"><div class="label">Vencem hoje</div><div class="value">{{ cards.hoje|money }}</div><small>{{ hoje|brdate }}</small></a>
-  <a class="card metric metric-link" href="{{ url_for(endpoint,status='todas',visao='contas') }}"><div class="label">{{ 'Já recebido' if receber else 'Já pago' }}</div><div class="value green">{{ cards.quitado|money }}</div><small>Inclui pagamentos parciais</small></a>
+  <a class="card metric metric-link" href="{{ url_for(endpoint,status='abertas',mes=mes) }}"><div class="label">{{ 'Falta pagar no mês' if not receber and mes!='todos' else 'Total em aberto' }}</div><div class="value" id="contas-total-aberto">{{ cards.total|money }}</div><small>{{ ('Valor original: ' ~ (cards.original|money)) if not receber else 'Saldo após os pagamentos' }}</small></a>
+  <a class="card metric metric-link" href="{{ url_for(endpoint,status='vencidas',mes=mes) }}"><div class="label">Vencidas{{ ' no mês' if not receber and mes!='todos' }}</div><div class="value finance-overdue">{{ cards.vencidas|money }}</div><small>Vencimento anterior a hoje</small></a>
+  <a class="card metric metric-link" href="{{ url_for(endpoint,status='hoje',mes=mes) }}"><div class="label">Vencem hoje</div><div class="value">{{ cards.hoje|money }}</div><small>{{ hoje|brdate }}</small></a>
+  <a class="card metric metric-link" href="{{ url_for(endpoint,status='todas',visao='contas',mes=mes) }}"><div class="label">{{ 'Já recebido' if receber else ('Pago dessas contas' if mes!='todos' else 'Já pago') }}</div><div class="value green">{{ cards.quitado|money }}</div><small>Inclui pagamentos parciais</small></a>
 </div>
+{% if not receber %}<p class="finance-period-caption">Os valores acima consideram {{ 'todos os vencimentos' if mes=='todos' else 'o mês selecionado' }}. Busca, situação e intervalo abaixo filtram a lista.</p>{% if sem_vencimento and mes!='todos' %}<p class="finance-notice">{{ sem_vencimento }} conta(s) sem vencimento ficam fora do resumo mensal. <a href="{{ url_for(endpoint,mes='todos',status='todas') }}">Ver todas para corrigir as datas</a>.</p>{% endif %}{% endif %}
 <section class="card">
   <form method="get" class="finance-filters">
     <input type="hidden" name="visao" value="{{ visao }}">
+    {% if not receber %}<input type="hidden" name="mes" value="{{ mes }}">{% endif %}
     <div class="finance-filter-search"><label>Buscar {{ 'cliente, CPF/CNPJ ou conta' if receber else 'fornecedor, documento ou conta' }}</label><input name="q" value="{{ q }}" placeholder="Digite para buscar"></div>
     <div><label>Situação</label><select name="status">{% for valor,label in [('abertas','Em aberto'),('vencidas','Vencidas'),('hoje','Vencem hoje'),('pagas','Quitadas'),('todas','Todas')] %}<option value="{{ valor }}" {{ 'selected' if status==valor }}>{{ label }}</option>{% endfor %}</select></div>
     <div><label>Vencimento de</label><input type="date" name="inicio" value="{{ inicio }}"></div>
     <div><label>Até</label><input type="date" name="fim" value="{{ fim }}"></div>
-    <div class="actions"><button>Filtrar</button><a class="btn secondary" href="{{ url_for(endpoint) }}">Limpar</a></div>
+    <div class="actions"><button>Filtrar</button><a class="btn secondary" href="{{ url_for(endpoint,mes=mes) }}">Limpar filtros</a></div>
   </form>
 </section>
 {% if receber %}
@@ -50,6 +57,6 @@
 <section class="card"><h2>Contas antigas sem vínculo com cadastro</h2><p class="finance-help">Abra a conta para conferir a pessoa e completar o vínculo. Os nomes não são agrupados automaticamente.</p>{{ tabela_contas(sem_cadastro,tipo) }}</section>
 {% endif %}
 {% else %}
-<section class="card"><div class="card-heading"><h2>{{ 'Contas a receber' if receber else 'Boletos e despesas' }}</h2><span class="count-chip">{{ rows|length }}</span></div>{{ tabela_contas(rows,tipo) }}</section>
+<section class="card"><div class="card-heading"><h2>{{ 'Contas a receber' if receber else 'Boletos e despesas' }}</h2><span class="count-chip">{{ rows|length }}</span></div><p class="finance-list-total">Saldo em aberto desta lista: {{ saldo_lista|money }}</p>{{ tabela_contas(rows,tipo) }}</section>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,79 @@
+CENTRALVET — ATUALIZAÇÃO COMPLETA FISCAL E FINANCEIRA
+07/12/2026
+
+1. IMPORTAR NCM, CFOP E CST/CSOSN PELO XML
+Menu Importar XML > envie a nota de compra.
+Cada produto recebe o NCM, o CFOP e o CST/CSOSN especificamente do ICMS.
+Os códigos originais ficam visíveis em Produtos > Editar produto.
+Para corrigir produtos de uma nota já importada, use Somente dados fiscais.
+Essa opção não duplica o estoque nem altera custo ou preço de venda.
+O CFOP de compra pode diferir do usado na saída; configurações já preenchidas
+são preservadas por padrão e podem ser substituídas pela opção da importação.
+
+2. NOTAS EMITIDAS POR MÊS
+Menu Notas emitidas > escolha o mês de emissão.
+Permite baixar XML e PDF por nota ou o pacote ZIP do mês para a contabilidade.
+O ZIP pode ser compartilhado em navegadores compatíveis ou baixado para
+anexar/arrastar no WhatsApp. Os arquivos emitidos ficam no volume de dados.
+As notas antigas entram na lista quando seus arquivos estão disponíveis.
+Arquivos ausentes aparecem como pendentes; não são recriados como se fossem
+documentos autorizados. Pacotes incompletos têm PARCIAL no nome.
+
+3. PAGAMENTOS DE VENDAS, INCLUSIVE COM NOTA EMITIDA
+Vendas > Editar pagamento (também no recibo e na conta a receber).
+
+- Forma da cobrança: corrige a forma prevista para cobrar a venda.
+- Situação correta: Manter, Pendente ou Pago.
+- Pago: registra o recebimento real, com data e forma, somente do saldo
+  restante. Pagamentos parciais anteriores são mantidos.
+- Pendente: reabre o valor integral e estorna os recebimentos listados,
+  mediante a confirmação na tela. O histórico dos estornos é preservado.
+- Formas dos recebimentos: corrija a forma de uma baixa na linha correspondente;
+  os valores e as datas dos recebimentos são mantidos.
+- Para receber somente uma parte, use Histórico e recebimentos parciais.
+
+O botão Receber / marcar pago abre o recebimento direto pela lista de vendas.
+O botão Voltar para pendente da versão anterior continua disponível.
+Produtos, quantidades e estoque são preservados nessas correções.
+
+Quando já há registro fiscal, a cobrança local fica separada da forma usada
+no documento: número, chave, protocolo, XML e PDF emitidos são preservados.
+A edição financeira não exclui, cancela nem substitui a nota na SEFAZ.
+Antes da primeira emissão, a correção da forma também prepara o pagamento
+para o XML futuro e remove os dados de comprovante da forma antiga.
+
+4. EDITAR BOLETO / CONTA A PAGAR
+Contas a pagar > Editar na linha do boleto.
+É possível corrigir data do lançamento, vencimento, valor, fornecedor,
+documento e observações. Os pagamentos anteriores são preservados.
+O valor corrigido não pode ser inferior ao que já foi pago.
+As alterações ficam no histórico da conta.
+
+5. SABER QUANTO FALTA PAGAR DO MÊS
+Contas a pagar abre no mês atual. Escolha outro em Mês de vencimento.
+Falta pagar no mês mostra o saldo das contas que vencem no mês escolhido,
+já descontados pagamentos integrais e parciais. Pago dessas contas considera
+essas mesmas contas, independentemente da data em que foram pagas.
+Contas de outros meses e sem vencimento ficam em Todos os meses.
+O painel e a visão geral do financeiro continuam mostrando a dívida global.
+Busca e situação filtram a lista; o resumo mensal mantém o total do mês.
+O saldo correspondente somente à lista filtrada também aparece acima dela.
+
+6. ATUALIZAR NO COOLIFY
+Substitua o código do projeto pelo conteúdo deste ZIP e faça o redeploy
+usando o Dockerfile. Mantenha os mesmos volumes em /app/data e /app/certs.
+A migração acrescenta a forma de cobrança e o histórico de ajustes ao banco
+existente. O pacote não contém banco vazio para substituir os dados atuais.
+Depois do redeploy, recarregue o aplicativo para receber as telas atualizadas.
+Faça backup do banco e de /app/data/fiscal para preservar também XMLs e PDFs.
+
+7. VALIDAÇÃO
+106 testes Python: regressões fiscais, importação, arquivo mensal, crediário,
+edição de boletos, totais por vencimento, concorrência e transações.
+4 fluxos DOM das novas telas e 6 fluxos de compartilhamento de arquivos.
+Todos os dados dos testes são sintéticos; não há emissão real nesses testes.
+
+python3 -m unittest discover -s tests -p 'test_*.py'
+Com jsdom no ambiente de testes:
+NODE_PATH=/caminho/node_modules node tests/test_ajustes_ui.cjs
+NODE_PATH=/caminho/node_modules node tests/test_arquivo_ui.cjs

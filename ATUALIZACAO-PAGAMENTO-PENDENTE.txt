@@ -1,0 +1,49 @@
+CENTRALVET — CORRIGIR VENDA MARCADA COMO PAGA
+Atualização de 18/11/2026
+
+COMO USAR
+1. Abra Vendas e localize a venda que foi marcada como paga por engano.
+2. Clique em Voltar para pendente. O botão também aparece no recibo e na
+   conta a receber da venda, inclusive quando há nota fiscal emitida.
+3. Confira o cliente da cobrança e o vencimento correto.
+4. Confira os recebimentos listados e marque a confirmação do estorno.
+5. Clique em Salvar como pendente.
+
+O valor volta para Contas a receber e para o crediário do cliente.
+O recebimento equivocado sai dos totais recebidos e do caixa.
+As baixas anteriores ficam no histórico como estornadas, com motivo e usuário.
+A conta também mostra o histórico de correções do pagamento.
+
+Se só um pagamento estiver errado e os outros estiverem corretos, abra
+Ver conta e histórico e estorne apenas esse recebimento. Voltar para pendente
+reabre o valor integral da venda e estorna todos os recebimentos listados.
+
+CLIENTE DA COBRANÇA
+Se a conta já tem cliente, esse vínculo é mantido. Se não tiver, selecione
+um cliente cadastrado ou cadastre quem ficou responsável pela compra.
+Esse vínculo fica na conta a receber; o destinatário original da nota
+fiscal é preservado. No recibo há acesso à ficha do cliente da cobrança.
+
+APÓS A CORREÇÃO
+Produtos, preços, total e estoque da venda são preservados.
+Número, chave, protocolo, XML e PDF da nota emitida são preservados.
+Não há emissão, cancelamento ou reenvio da nota para fazer essa correção.
+Quando o cliente realmente pagar, use Ver conta / receber para registrar
+o recebimento normalmente. O pagamento pode ser integral ou parcial.
+
+EDIÇÃO DO RECIBO
+A troca de status no editor passa a orientar para Voltar para pendente
+quando já há recebimento lançado, impedindo um falso aviso de sucesso.
+Editar outros dados de um crediário quitado mantém o pagamento registrado.
+
+ATUALIZAÇÃO NO COOLIFY
+Envie o conteúdo deste ZIP para o projeto e faça o redeploy pelo Dockerfile.
+Mantenha os mesmos volumes em /app/data e /app/certs.
+A migração acrescenta o histórico de correções e os dados do estorno aos
+registros atuais, preservando as vendas e as baixas já existentes.
+
+VALIDAÇÃO LOCAL
+84 testes Python aprovados, incluindo correção financeira, nota autorizada,
+pagamentos parciais, concorrência, repetição da ação, rollback e migração.
+Os testes usam um banco temporário; não são emitidas notas reais.
+Comando: python3 -m unittest discover -s tests -p 'test_*.py'

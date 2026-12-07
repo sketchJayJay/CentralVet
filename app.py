@@ -27,6 +27,7 @@ import conferencia_fiscal as cf
 import nfce_emissao as ne
 import importacao_fiscal as ifx
 import arquivo_fiscal as af
+import ajustes_financeiros as ajustes
 from arquivo_fiscal_routes import registrar_rotas as registrar_arquivo_fiscal
 from conferencia_fiscal_routes import registrar_rotas as registrar_conferencia_fiscal
 from nfce_lote_routes import registrar_rotas as registrar_nfce_lote
@@ -1185,6 +1186,7 @@ def init_db():
             WHERE id=1
         """, FISCAL_DEFAULTS)
         fs.migrar(db, add_column)
+        ajustes.migrar(db,add_column)
         ifx.migrar(db,add_column)
         af.migrar(db)
         cf.migrar(db)
@@ -1824,7 +1826,7 @@ def nova_venda():
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (data,cliente_id,cliente_nome,forma,status,subtotal/100,desconto/100,total,round(lucro_total-desconto/100,2),
                      request.form.get("observacao",""),nf_tipo,vencimento)).lastrowid
-                db.execute("UPDATE vendas SET valor_entregue=?, troco=? WHERE id=?", (valor_entregue, troco, venda_id))
+                db.execute("UPDATE vendas SET valor_entregue=?, troco=?,forma_cobranca=NULL WHERE id=?", (valor_entregue, troco, venda_id))
                 pf.salvar(db, venda_id, pagamento)
                 for pid,nome,qtd,preco,custo,total_item,lucro in itens:
                     db.execute("""INSERT INTO venda_itens
@@ -1928,8 +1930,6 @@ def editar_recibo(venda_id):
                 nf_tipo = request.form.get("nf_tipo")
                 if status not in ("Pago", "Pendente", "Parcial") or forma not in ("Dinheiro", "Pix", "Cartão débito", "Cartão crédito", "Crediário", "Boleto") or nf_tipo not in ("NFC-e", "NF-e", "Sem nota agora"):
                     raise ValueError("Confira o pagamento e o tipo fiscal.")
-                if forma == "Crediário":
-                    status = "Pendente"
                 pagamento = pf.validar(request.form, _nfce_payment_code(forma)[0])
                 cliente_id,nome = cliente_da_venda(db,status!="Pago")
                 vencimento = fs.data_valida(request.form.get("vencimento"),obrigatoria=status!="Pago")
@@ -1943,7 +1943,7 @@ def editar_recibo(venda_id):
                     status=?, subtotal=?, desconto=?, total=?, lucro=?, observacao=?, nf_tipo=?, vencimento=? WHERE id=?""",
                     (data, cliente_id, nome, forma, status, subtotal, desconto, total, round(lucro_total-desconto,2),
                      request.form.get("observacao", ""), nf_tipo, vencimento, venda_id))
-                db.execute("UPDATE vendas SET valor_entregue=?, troco=? WHERE id=?", (valor_entregue, troco, venda_id))
+                db.execute("UPDATE vendas SET valor_entregue=?, troco=?,forma_cobranca=NULL WHERE id=?", (valor_entregue, troco, venda_id))
                 pf.salvar(db, venda_id, pagamento)
                 for pid, nome_prod, qtd, preco, custo, total_item, lucro in itens:
                     db.execute("""INSERT INTO venda_itens (venda_id,produto_id,produto_nome,quantidade,preco_unit,custo_unit,total,lucro)
@@ -2374,7 +2374,7 @@ def build_pos5890u_escpos(venda, itens):
     out += total_txt.rjust(32).encode("ascii") + b"\n"
     out += GS + b"!" + b"\x00"
     out += ESC + b"E" + b"\x00"
-    for line in _pos5890u_wrap(f"Pagamento: {venda['forma_pagamento'] or '-'} - {venda['status'] or '-'}"):
+    for line in _pos5890u_wrap(f"Pagamento: {fs.forma_cobranca(venda)} - {venda['status'] or '-'}"):
         out += line.encode("ascii") + b"\n"
     entregue, troco = dinheiro_registrado(venda)
     if entregue is not None:
@@ -2462,7 +2462,7 @@ def build_pos58_pdf(venda, itens):
         rows.append(("columns", "DESCONTO", '- ' + _thermal_money(venda['desconto']), 7.8, bold_font, 11.0))
         rows.append(("gap", 2.0))
     add_text(f"TOTAL: {_thermal_money(venda['total'])}", size=11.0, bold=True, align="right", gap_after=2.0)
-    add_text(f"Pagamento: {venda['forma_pagamento'] or '-'} - {venda['status'] or '-'}", size=7.6, gap_after=1.5)
+    add_text(f"Pagamento: {fs.forma_cobranca(venda)} - {venda['status'] or '-'}", size=7.6, gap_after=1.5)
     entregue, troco = dinheiro_registrado(venda)
     if entregue is not None:
         rows.append(("columns", "DINHEIRO ENTREGUE", _thermal_money(entregue), 7.2, normal_font, 11.0))

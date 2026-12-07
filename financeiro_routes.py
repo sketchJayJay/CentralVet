@@ -1,7 +1,9 @@
 """Telas de contas a pagar, receber e ficha de crediário."""
 import hmac
+from datetime import date, timedelta
 from flask import request, render_template, redirect, url_for, flash, session, abort
 import financeiro_service as fs
+import ajustes_financeiros as ajustes
 
 
 def registrar_rotas(app, get_db, backup_db, login_required, today_str):
@@ -10,13 +12,71 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
         if "financeiro_csrf" not in session:
             session["financeiro_csrf"] = fs.novo_token()
         return dict(financeiro_csrf=session["financeiro_csrf"], financeiro_token=fs.novo_token,
-                    formas_financeiras=fs.FORMAS)
+                    formas_financeiras=fs.FORMAS,formas_cobranca=ajustes.FORMAS_COBRANCA,forma_cobranca=fs.forma_cobranca)
 
     def proteger():
         esperado = session.get("financeiro_csrf", "")
         recebido = request.form.get("csrf_token", "")
-        if not esperado or not hmac.compare_digest(esperado, recebido):
+        if not esperado or not hmac.compare_digest(esperado.encode(), recebido.encode()):
             abort(400, "A sessão do formulário expirou. Atualize a página e tente novamente.")
+
+    @app.route('/vendas/<int:venda_id>/pagamento',methods=['GET','POST'])
+    @login_required
+    def editar_pagamento_venda(venda_id):
+        valores={}
+        if request.method=='POST':
+            proteger();valores=request.form.to_dict()
+            try:
+                with get_db() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    resultado=ajustes.salvar_pagamento(db,venda_id,request.form,today_str(),session.get('user') or 'Administrador')
+                if resultado['alterado']:backup_db('pagamento-venda-editado')
+                flash('Pagamento atualizado. Financeiro e crediário conferidos.' if resultado['alterado'] else 'Este ajuste já foi salvo. Confira a situação atual.','ok')
+                return redirect(url_for('recibo_venda',venda_id=venda_id))
+            except ValueError as exc:
+                flash(str(exc),'erro');valores.pop('confirmar_estorno',None)
+        with get_db() as db:
+            try:estado=ajustes.estado_venda(db,venda_id,today_str())
+            except ValueError as exc:
+                flash(str(exc),'erro');return redirect(url_for('vendas'))
+            clientes=db.execute('SELECT * FROM clientes ORDER BY nome').fetchall() if not estado['cliente'] else []
+        if not valores:
+            valores=dict(acao=request.args.get('acao') if request.args.get('acao') in ('pago','pendente') else 'manter',forma_cobranca=estado['forma_cobranca'],motivo='Correção dos dados de pagamento.',
+                vencimento=(estado['conta']['vencimento'] if estado['conta'] else '') or estado['venda']['vencimento']
+                or ((date.fromisoformat(today_str())+timedelta(days=30)).isoformat() if estado['saldo_centavos'] else ''),data_recebimento=today_str())
+        return render_template('venda_pagamento_editar.html',estado=estado,valores=valores,clientes=clientes,hoje=today_str(),
+            vencimento_padrao=(date.fromisoformat(today_str())+timedelta(days=30)).isoformat())
+
+    @app.route('/vendas/<int:venda_id>/corrigir-pagamento',methods=['GET','POST'])
+    @login_required
+    def corrigir_pagamento_venda(venda_id):
+        valores={}
+        if request.method=='POST':
+            proteger()
+            valores=request.form.to_dict()
+            try:
+                with get_db() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    resultado=fs.reabrir_venda(db,venda_id,request.form,today_str(),session.get('user') or 'Administrador')
+                if resultado['alterado']:backup_db('venda-pagamento-corrigido')
+                flash('Venda corrigida para Pendente e saldo do crediário atualizado. A correção ficou no histórico.' if resultado['alterado']
+                      else 'Esta correção já foi aplicada. Confira a situação atual da venda.','ok')
+                return redirect(url_for('recibo_venda',venda_id=venda_id))
+            except ValueError as exc:
+                flash(str(exc),'erro')
+                # Renova a confirmação após qualquer erro ou mudança de valores.
+                valores.pop('confirmar_estorno',None)
+        with get_db() as db:
+            try:estado=fs.preparar_reabertura_venda(db,venda_id,today_str())
+            except ValueError as exc:
+                flash(str(exc),'erro')
+                return redirect(url_for('vendas'))
+            clientes=db.execute('SELECT * FROM clientes ORDER BY nome').fetchall() if not estado['cliente'] else []
+        if not valores:
+            valores=dict(motivo='Pagamento marcado como pago por engano.',
+                vencimento=(estado['conta']['vencimento'] if estado['conta'] else '') or estado['venda']['vencimento']
+                    or (date.fromisoformat(today_str())+timedelta(days=30)).isoformat())
+        return render_template('venda_pagamento_corrigir.html',estado=estado,valores=valores,clientes=clientes)
 
     def pagina_contas(tipo):
         hoje = today_str()
@@ -27,12 +87,17 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
         visao = request.args.get("visao", "clientes" if tipo=="Entrada" else "contas")
         with get_db() as db:
             todas = fs.contas(db, hoje, tipo)
-        cards = dict(total=sum(r["saldo_centavos"] for r in todas)/100,
-                     vencidas=sum(r["saldo_centavos"] for r in todas if r["vencida"])/100,
-                     hoje=sum(r["saldo_centavos"] for r in todas if r["vence_hoje"])/100,
-                     quitado=sum(r["baixado_centavos"] for r in todas)/100)
+        mes=request.args.get('mes',hoje[:7]) if tipo=='Saída' else 'todos'
+        try:periodo=ajustes.periodo_contas(todas,mes)
+        except ValueError as exc:abort(400,str(exc))
+        sem_vencimento=sum(not r['vencimento'] for r in todas)
+        cards = dict(total=sum(r["saldo_centavos"] for r in periodo)/100,
+                     original=sum(fs.centavos_db(r['valor']) for r in periodo)/100,
+                     vencidas=sum(r["saldo_centavos"] for r in periodo if r["vencida"])/100,
+                     hoje=sum(r["saldo_centavos"] for r in periodo if r["vence_hoje"])/100,
+                     quitado=sum(r["baixado_centavos"] for r in periodo)/100)
         rows = []
-        for r in todas:
+        for r in periodo:
             if status == "abertas" and not r["saldo_centavos"]: continue
             if status == "vencidas" and not r["vencida"]: continue
             if status == "hoje" and not r["vence_hoje"]: continue
@@ -62,7 +127,8 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
                 g["vencimento"] = r["vencimento"]
         grupos = sorted(grupos.values(), key=lambda g:(-g["vencido_centavos"],-g["saldo_centavos"],g["nome"].casefold()))
         return render_template("contas.html", tipo=tipo, rows=rows, cards=cards, q=q, status=status,
-            inicio=inicio, fim=fim, visao=visao, grupos=grupos, sem_cadastro=sem_cadastro, hoje=hoje)
+            inicio=inicio, fim=fim, visao=visao, grupos=grupos, sem_cadastro=sem_cadastro, hoje=hoje,
+            mes=mes,sem_vencimento=sem_vencimento,saldo_lista=sum(r['saldo_centavos'] for r in rows)/100)
 
     @app.route("/financeiro", methods=["GET", "POST"])
     @login_required
@@ -93,8 +159,9 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
         with get_db() as db:
             clientes = db.execute("SELECT * FROM clientes ORDER BY nome").fetchall()
             fornecedores = db.execute("SELECT * FROM fornecedores ORDER BY nome").fetchall()
+            assinatura=ajustes.assinatura(ajustes.estado_conta(db,row['id'],today_str())) if row.get('id') else ''
         return render_template("conta_form.html",row=row,clientes=clientes,fornecedores=fornecedores,
-                               erro=erro,hoje=today_str())
+                               erro=erro,hoje=today_str(),assinatura_conta=assinatura)
 
     def ler_conta(db, antiga=None):
         venda = antiga and antiga["referencia_tipo"]=="Venda"
@@ -134,9 +201,12 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
             if not pessoa: raise ValueError("Informe o fornecedor ou a pessoa que vai receber.")
         if antiga and antiga["baixado_centavos"] and (cliente_id or None)!=(antiga["cliente_id"] or None):
             raise ValueError("Esta conta tem recebimentos. Estorne-os antes de trocar o cliente.")
+        forma=antiga['forma'] if venda else request.form.get('forma','Boleto' if tipo=='Saída' else 'Outro')
+        if not venda and forma not in fs.FORMAS and not (antiga and forma==(antiga['forma'] or '')):
+            raise ValueError('Escolha a forma de pagamento da conta.')
         return dict(tipo=tipo,descricao=descricao,valor=total/100,data=data,vencimento=vencimento,
                     pessoa=pessoa,documento=documento,cliente_id=cliente_id,fornecedor_id=fornecedor_id,
-                    forma=request.form.get("forma","Boleto" if tipo=="Saída" else "Outro"),
+                    forma=forma,
                     codigo_barras=request.form.get("codigo_barras","").strip(),
                     observacao=request.form.get("observacao","").strip())
 
@@ -182,7 +252,9 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
                 flash("Conta não encontrada.","erro")
                 return redirect(url_for("financeiro"))
             baixas = db.execute("SELECT * FROM financeiro_baixas WHERE financeiro_id=? ORDER BY data DESC,id DESC",(item_id,)).fetchall()
-        return render_template("conta_detalhe.html",row=row,baixas=baixas,hoje=today_str())
+            correcoes=db.execute('SELECT * FROM financeiro_correcoes_venda WHERE financeiro_id=? ORDER BY id DESC',(item_id,)).fetchall()
+            alteracoes=db.execute('SELECT * FROM financeiro_alteracoes WHERE financeiro_id=? ORDER BY id DESC',(item_id,)).fetchall()
+        return render_template("conta_detalhe.html",row=row,baixas=baixas,correcoes=correcoes,alteracoes=alteracoes,hoje=today_str())
 
     @app.route("/financeiro/contas/<int:item_id>/editar", methods=["GET","POST"])
     @login_required
@@ -197,6 +269,14 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
             try:
                 with get_db() as db:
                     db.execute("BEGIN IMMEDIATE")
+                    token=request.form.get('token','')
+                    if not token or len(token)>150:raise ValueError('Atualize a página antes de editar a conta.')
+                    repetido=db.execute('SELECT financeiro_id FROM financeiro_alteracoes WHERE token=?',(token,)).fetchone()
+                    if repetido:
+                        if repetido['financeiro_id']!=item_id:raise ValueError('Solicitação já usada em outra conta.')
+                        flash('Esta alteração já foi salva.','ok');return redirect(url_for('ver_conta',item_id=item_id))
+                    antes=ajustes.estado_conta(db,item_id,today_str())
+                    ajustes.conferir_assinatura(ajustes.assinatura(antes),request.form.get('assinatura'))
                     antiga=fs.conta(db,item_id,today_str())
                     valores=ler_conta(db,antiga)
                     db.execute("""UPDATE financeiro SET descricao=:descricao,valor=:valor,data=:data,
@@ -206,6 +286,10 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
                     if antiga["referencia_tipo"]=="Venda":
                         db.execute("UPDATE vendas SET vencimento=? WHERE id=?",(valores["vencimento"],antiga["referencia_id"]))
                     fs.atualizar_status(db,item_id)
+                    depois=ajustes.estado_conta(db,item_id,today_str())
+                    resumo=f"Vencimento: {antiga['vencimento'] or 'sem data'} → {valores['vencimento']}. Valor: {antiga['valor']:.2f} → {valores['valor']:.2f}."
+                    ajustes.registrar_historico(db,item_id,antiga['referencia_id'] if antiga['referencia_tipo']=='Venda' else None,
+                        token,'Edição da conta','Correção do cadastro da conta',session.get('user') or 'Administrador',antes,depois,resumo)
                 backup_db("conta-editada")
                 flash("Conta atualizada. Histórico de pagamentos preservado.","ok")
                 return redirect(url_for("ver_conta",item_id=item_id))
@@ -236,7 +320,7 @@ def registrar_rotas(app, get_db, backup_db, login_required, today_str):
         try:
             with get_db() as db:
                 db.execute("BEGIN IMMEDIATE")
-                alterado=fs.estornar(db,item_id,baixa_id,today_str())
+                alterado=fs.estornar(db,item_id,baixa_id,today_str(),usuario=session.get('user') or 'Administrador')
             if alterado: backup_db("baixa-estornada")
             flash("Baixa estornada e saldo atualizado.","ok")
         except ValueError as exc:

@@ -18,7 +18,7 @@
     <td data-label="Já baixado">{{ r.baixado|money }}</td>
     <td data-label="Em aberto" class="money-cell"><b>{{ r.saldo|money }}</b></td>
     <td data-label="Situação"><span class="pill {{ 'green' if r.status=='Pago' else ('red' if r.vencida else 'warn') }}">{{ 'Quitada' if r.status=='Pago' else r.status }}</span></td>
-    <td class="finance-row-actions"><a class="btn secondary small" href="{{ url_for('ver_conta',item_id=r.id) }}">{{ 'Ver conta' if r.status=='Pago' else ('Pagar' if r.tipo=='Saída' else 'Receber') }}</a></td>
+    <td class="finance-row-actions"><a class="btn secondary small" href="{{ url_for('ver_conta',item_id=r.id) }}">{{ 'Ver conta' if r.status=='Pago' else ('Pagar' if r.tipo=='Saída' else 'Receber') }}</a><a class="btn secondary small" href="{{ url_for('editar_conta',item_id=r.id) }}">Editar</a>{% if r.referencia_tipo=='Venda' %}<a class="btn secondary small" href="{{ url_for('editar_pagamento_venda',venda_id=r.referencia_id) }}">Editar pagamento</a>{% if r.baixado_centavos %}<a class="btn secondary small" href="{{ url_for('corrigir_pagamento_venda',venda_id=r.referencia_id) }}">Voltar para pendente</a>{% endif %}{% endif %}</td>
   </tr>
   {% else %}
   <tr><td colspan="7"><div class="empty-state compact"><b>Nenhuma conta por aqui</b><p>As contas que correspondem a este filtro aparecerão aqui.</p></div></td></tr>

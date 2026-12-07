@@ -1,13 +1,16 @@
 {% extends "base.html" %}
 {% set receber = row.tipo=='Entrada' %}
 {% set venda = row.referencia_tipo=='Venda' %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='financeiro_ajustes.css') }}?v=20261207">{% endblock %}
 {% block content %}
 <section class="hero finance-hero"><span class="badge">Financeiro</span><h1>{{ 'Editar' if row.id else 'Nova' }} conta a {{ 'receber' if receber else 'pagar' }}</h1><p>{{ 'Identifique o cliente e informe o valor e o vencimento.' if receber else 'Salve o boleto ou a despesa para acompanhar o que precisa pagar.' }}</p></section>
 <section class="card">
+  {% if venda and row.baixado_centavos %}<p class="finance-notice">Se esta venda foi marcada como paga por engano, use <a href="{{ url_for('corrigir_pagamento_venda',venda_id=row.referencia_id) }}">Voltar para pendente</a> para corrigir o recebimento e o crediário.</p>{% endif %}
   {% if venda %}<p class="finance-notice">Esta conta está vinculada à venda #{{ row.referencia_id }}. Produtos, valor e cliente são alterados em <a href="{{ url_for('recibo_venda',venda_id=row.referencia_id) }}">Ver venda / recibo</a>. Aqui você pode ajustar o vencimento e os dados da cobrança.</p>{% endif %}
   <form method="post" data-single-submit>
     <input type="hidden" name="csrf_token" value="{{ financeiro_csrf }}">
     <input type="hidden" name="tipo" value="{{ row.tipo }}">
+    {% if row.id %}<input type="hidden" name="assinatura" value="{{ assinatura_conta }}"><input type="hidden" name="token" value="{{ financeiro_token() }}">{% endif %}
     {% if not row.id %}<input type="hidden" name="criacao_token" value="{{ row.criacao_token }}">{% endif %}
     <h2>{{ 'Cliente' if receber else 'Fornecedor e conta' }}</h2>
     {% if receber and not venda %}
@@ -35,7 +38,7 @@
       <div><label>Data do lançamento</label><input type="date" name="data" value="{{ row.data }}" required {{ 'readonly' if venda }}></div>
       <div><label>Vencimento</label><input type="date" name="vencimento" value="{{ row.vencimento or '' }}" required></div>
       <div><label>Número do boleto / documento (opcional)</label><input name="documento" value="{{ row.documento or '' }}" placeholder="Ex.: Boleto 1203 / parcela 1"></div>
-      <div><label>Forma {{ 'prevista de recebimento' if receber else 'de pagamento' }}</label><select name="forma">{% for f in formas_financeiras %}<option {{ 'selected' if f==row.forma }}>{{ f }}</option>{% endfor %}</select></div>
+      <div><label>Forma {{ 'prevista de recebimento' if receber else 'de pagamento' }}</label>{% if venda %}<input readonly value="{{ row.forma }}"><small><a href="{{ url_for('editar_pagamento_venda',venda_id=row.referencia_id) }}">Alterar pagamento da venda</a></small>{% else %}<select name="forma">{% if row.id and row.forma not in formas_financeiras %}<option selected value="{{ row.forma or '' }}">{{ row.forma or 'Não informada' }} (registro atual)</option>{% endif %}{% for f in formas_financeiras %}<option {{ 'selected' if f==row.forma }}>{{ f }}</option>{% endfor %}</select>{% endif %}</div>
       {% if not row.id %}
       <div><label>Situação inicial</label><select name="status" id="financeiroStatus" onchange="dataBaixaVisivel()"><option value="Pendente" {{ 'selected' if row.status!='Pago' }}>Em aberto</option><option value="Pago" {{ 'selected' if row.status=='Pago' }}>Já {{ 'recebido' if receber else 'pago' }}</option></select></div>
       <div id="financeiroDataBaixa" hidden><label>Data {{ 'do recebimento' if receber else 'do pagamento' }}</label><input type="date" name="data_pagamento" value="{{ row.data_pagamento or hoje }}" max="{{ hoje }}"></div>
